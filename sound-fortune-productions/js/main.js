@@ -253,6 +253,7 @@
     this.el = el;
     this.project = el.closest(".project");
     this.trackUrl = el.getAttribute("data-track");
+    this.localSrc = el.getAttribute("data-local-track");
     this.title = el.getAttribute("data-title");
     this.artist = el.getAttribute("data-artist");
     this.seed = parseInt(el.getAttribute("data-seed"), 10) || 1;
@@ -377,6 +378,23 @@
   Player.prototype.init = function () {
     var self = this;
     if (this._init) return this._init;
+    if (this.localSrc) {
+      this.audio = new Audio(this.localSrc);
+      this.audio.preload = "metadata";
+      this.audio.volume = this.volume / 100;
+      this.audio.addEventListener("loadedmetadata", function () { self.setDuration(self.audio.duration * 1000); });
+      this.audio.addEventListener("timeupdate", function () {
+        self.position = self.audio.currentTime * 1000;
+        if (self.audio.duration && !self.duration) self.setDuration(self.audio.duration * 1000);
+        self.updateTime();
+      });
+      this.audio.addEventListener("play", function () { Players.pauseAll(self); self.setPlaying(true); self.el.classList.remove("is-loading"); });
+      this.audio.addEventListener("pause", function () { self.setPlaying(false); });
+      this.audio.addEventListener("ended", function () { self.setPlaying(false); self.position = 0; self.updateTime(); self.draw(); });
+      this.audio.addEventListener("error", function () { self.fail("This audio file could not be loaded. Please try again."); });
+      this._init = Promise.resolve(this.audio);
+      return this._init;
+    }
     this._init = loadApi().then(function () {
       return new Promise(function (resolve) {
         var iframe = doc.createElement("iframe");
@@ -462,6 +480,13 @@
     Players.pauseAll(this);
     this.wantPlay = true;
     this.el.classList.add("is-loading");
+    if (this.localSrc) {
+      this.init().then(function (audio) { return audio.play(); }).then(function () {
+        self.wantPlay = false;
+        self.el.classList.remove("is-loading");
+      }).catch(function () { self.fail("Audio playback was blocked or the file could not be loaded."); });
+      return;
+    }
     this.init().then(function () {
       if (!self.wantPlay) return;
       self.widget.play();
@@ -473,13 +498,20 @@
     this.wantPlay = false;
     clearTimeout(this._guard);
     this.el.classList.remove("is-loading");
-    if (this.widget && this.ready) this.widget.pause();
+    if (this.audio) this.audio.pause();
+    else if (this.widget && this.ready) this.widget.pause();
     if (this.playing) this.setPlaying(false);
   };
   Player.prototype.toggle = function () { if (this.playing || this.wantPlay) this.pause(); else this.play(); };
   Player.prototype.seek = function (ratio) {
     var self = this;
     ratio = Math.min(1, Math.max(0, ratio));
+    if (this.localSrc) {
+      this.init().then(function (audio) {
+        if (audio.duration) { audio.currentTime = ratio * audio.duration; self.position = audio.currentTime * 1000; self.updateTime(); self.draw(); }
+      });
+      return;
+    }
     this.init().then(function () {
       var go = function () {
         self.position = ratio * self.duration;
@@ -493,13 +525,15 @@
     this.volume = v;
     this.range.style.setProperty("--v", v + "%");
     if (v > 0 && this.muted) this.setMuted(false);
-    if (this.widget && this.ready && !this.muted) this.widget.setVolume(v);
+    if (this.audio) this.audio.volume = (this.muted ? 0 : v / 100);
+    else if (this.widget && this.ready && !this.muted) this.widget.setVolume(v);
   };
   Player.prototype.setMuted = function (m) {
     this.muted = m;
     this.el.classList.toggle("is-muted", m);
     this.muteBtn.setAttribute("aria-label", m ? "Unmute" : "Mute");
-    if (this.widget && this.ready) this.widget.setVolume(m ? 0 : this.volume);
+    if (this.audio) this.audio.volume = m ? 0 : this.volume / 100;
+    else if (this.widget && this.ready) this.widget.setVolume(m ? 0 : this.volume);
   };
 
   var playerEls = $$(".player[data-track]");
