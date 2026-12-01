@@ -536,7 +536,7 @@
     else if (this.widget && this.ready) this.widget.setVolume(m ? 0 : this.volume);
   };
 
-  var playerEls = $(".player[data-track], .player[data-local-track]");
+  var playerEls = doc.querySelectorAll(".player[data-track], .player[data-local-track]");
   playerEls.forEach(function (el) { new Player(el); });
 
   // Warm up the SoundCloud widgets when the music section approaches,
